@@ -6,6 +6,8 @@ A 60-second scouting arcade game made for a hackathon booth. Cards for five role
 
 ## Booth behaviour
 
+- Two players can share one screen: player 1 uses A S D, player 2 uses J K L, and the higher score wins.
+- The top five scores are kept with three-letter initials, picked with the same three lane controls.
 - One press starts a round, and a finished round returns to the title after 20 idle seconds, so the next visitor starts fresh.
 - The best score is kept on the screen it was played on.
 - Everything is original: invented roles, player tags, art and sounds. No logos or characters from any game or team.

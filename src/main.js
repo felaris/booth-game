@@ -8,9 +8,15 @@ const GLYPH = { Anchor: 'A', Scout: 'S', Spark: 'Z', Sharp: 'X', Shield: 'H' };
 const KEYS = { a: 0, arrowleft: 0, s: 1, arrowdown: 1, d: 2, arrowright: 2, '1': 0, '2': 1, '3': 2 };
 const IDLE_RESET = 20;
 
-let game = null, mode = 'title', best = 0, idle = 0, W = 0, H = 0, shake = 0;
-let flashes = [], pops = [], seedBase = Date.now();
-try { best = Number(localStorage.getItem('draft-rush-best')) || 0; } catch { /* storage may be blocked */ }
+let games = [], game = null, mode = 'title', players = 1, best = 0, idle = 0, W = 0, H = 0, shake = 0;
+let flashes = [], pops = [], seedBase = Date.now(), top = [], initials = null;
+const TOP_KEY = 'draft-rush-top5';
+try { top = JSON.parse(localStorage.getItem(TOP_KEY)) || []; best = top[0]?.s || 0; } catch { /* storage may be blocked */ }
+const qualifies = (score) => score > 0 && (top.length < 5 || score > top[top.length - 1].s);
+function saveScore(name, score) {
+  top.push({ n: name, s: score }); top.sort((a, b) => b.s - a.s); top = top.slice(0, 5); best = top[0].s;
+  try { localStorage.setItem(TOP_KEY, JSON.stringify(top)); } catch { /* ignore */ }
+}
 
 function resize() {
   const d = Math.min(window.devicePixelRatio || 1, 2);
@@ -33,50 +39,69 @@ function blip(freq, len = 0.09, type = 'square', vol = 0.05, slide = 0) {
   } catch { /* sound is optional */ }
 }
 
-function start() {
-  game = createGame(seedBase++);
-  mode = 'play'; idle = 0; flashes = []; pops = [];
+function start(n = 1) {
+  players = n; const seed = seedBase++;
+  games = Array.from({ length: n }, () => createGame(seed)); game = games[0];
+  mode = 'play'; idle = 0; flashes = []; pops = []; initials = null;
   blip(440, 0.12, 'triangle', 0.06, 220);
 }
 
-function layout() {
-  const bw = Math.min(W, H * 0.62), x0 = (W - bw) / 2;
+function layout(i = 0) {
+  const slot = players === 2 ? W / 2 : W;
+  const bw = Math.min(slot - (players === 2 ? 24 : 0), H * 0.62), x0 = i * (players === 2 ? W / 2 : 0) + (slot - bw) / 2;
   return { x0, bw, laneW: bw / LANES, top: H * 0.17, bottom: H * 0.97 };
 }
 const laneX = (L, lane) => L.x0 + lane * L.laneW;
 const yOf = (L, f) => L.top + (L.bottom - L.top) * f;
 
-function press(lane) {
+function press(lane, who = 0) {
   idle = 0;
-  if (mode === 'title') return start();
-  if (mode === 'over') { if (game.overFor > 0.8) start(); return; }
-  const r = draft(game, lane);
-  const L = layout();
+  if (mode === 'title') return start(1);
+  if (mode === 'over') {
+    if (initials) { // left and right change the letter, the middle one locks it in
+      if (lane === 0) initials.letters[initials.i] = String.fromCharCode(65 + (initials.letters[initials.i].charCodeAt(0) - 65 + 25) % 26);
+      else if (lane === 2) initials.letters[initials.i] = String.fromCharCode(65 + (initials.letters[initials.i].charCodeAt(0) - 65 + 1) % 26);
+      else if (++initials.i === 3) { saveScore(initials.letters.join(''), games[0].score); initials = null; games[0].overFor = 0; }
+      blip(600 + lane * 80, 0.05, 'square', 0.04);
+      return;
+    }
+    if (games[0].overFor > 0.8) start(players);
+    return;
+  }
+  const g = games[who];
+  if (!g) return;
+  const r = draft(g, lane);
+  const L = layout(who);
   if (r.ok) {
-    blip(520 + game.combo * 40, 0.1, 'square', 0.05, 160);
-    pops.push({ x: laneX(L, lane) + L.laneW / 2, y: yOf(L, 0.82), text: '+' + r.points, color: COLORS[r.card.role], age: 0 });
-    flashes.push({ lane, color: '#9dffd0', age: 0 });
+    blip(520 + g.combo * 40, 0.1, 'square', 0.05, 160);
+    pops.push({ who, x: laneX(L, lane) + L.laneW / 2, y: yOf(L, 0.82), text: '+' + r.points, color: COLORS[r.card.role], age: 0 });
+    flashes.push({ who, lane, color: '#9dffd0', age: 0 });
     live.textContent = `Drafted ${r.card.role}, ${r.points} points`;
   } else {
     blip(120, 0.18, 'sawtooth', 0.06, -50);
     shake = 0.25;
-    flashes.push({ lane, color: '#ff5d73', age: 0 });
-    pops.push({ x: laneX(L, lane) + L.laneW / 2, y: yOf(L, 0.82), text: r.reason === 'wrong' ? '-2s' : '-0.3s', color: '#ff5d73', age: 0 });
+    flashes.push({ who, lane, color: '#ff5d73', age: 0 });
+    pops.push({ who, x: laneX(L, lane) + L.laneW / 2, y: yOf(L, 0.82), text: r.reason === 'wrong' ? '-2s' : '-0.3s', color: '#ff5d73', age: 0 });
     live.textContent = r.reason === 'wrong' ? 'Wrong role, two seconds lost' : 'Nothing to draft there';
   }
 }
 
+const P2KEYS = { j: 0, k: 1, l: 2 };
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
   const k = e.key.toLowerCase();
-  if (k in KEYS) { e.preventDefault(); press(KEYS[k]); }
+  if (mode === 'title' && k in P2KEYS && W > H * 0.9) { e.preventDefault(); return start(2); }
+  if (mode === 'play' && players === 2 && k in P2KEYS) { e.preventDefault(); return press(P2KEYS[k], 1); }
+  if (k in KEYS) { e.preventDefault(); press(KEYS[k], 0); }
   else if (k === ' ' || k === 'enter') { e.preventDefault(); if (mode !== 'play') press(1); }
 });
 cv.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  const L = layout();
-  const lane = Math.min(LANES - 1, Math.max(0, Math.floor((e.clientX - L.x0) / L.laneW)));
-  press(lane);
+  for (let i = 0; i < players; i++) {
+    const L = layout(i);
+    if (e.clientX >= L.x0 && e.clientX <= L.x0 + L.bw) return press(Math.min(LANES - 1, Math.floor((e.clientX - L.x0) / L.laneW)), i);
+  }
+  press(1, 0);
 });
 
 function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
@@ -85,13 +110,16 @@ function text(s, x, y, size, color, align = 'center', weight = 800) {
   ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillText(s, x, y);
 }
 
-function drawBoard(L, t) {
+function drawBackdrop(t) {
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, '#0b1a33'); g.addColorStop(1, '#14305c');
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   // drifting clouds, slow and quiet
   ctx.fillStyle = 'rgba(232,246,255,.06)';
   for (let i = 0; i < 5; i++) { const x = ((t * 8 * (i + 1) * 0.3 + i * 300) % (W + 200)) - 100; roundRect(x, 40 + i * 70, 140 + i * 20, 26, 13); ctx.fill(); }
+}
+
+function drawBoard(L, keys) {
   for (let i = 0; i < LANES; i++) {
     ctx.fillStyle = i % 2 ? 'rgba(255,255,255,.035)' : 'rgba(255,255,255,.06)';
     ctx.fillRect(laneX(L, i), L.top, L.laneW, L.bottom - L.top);
@@ -100,13 +128,13 @@ function drawBoard(L, t) {
   ctx.fillStyle = 'rgba(47,181,255,.14)'; ctx.fillRect(L.x0, zy, L.bw, zh);
   ctx.strokeStyle = 'rgba(47,181,255,.8)'; ctx.lineWidth = 3; ctx.setLineDash([14, 10]);
   ctx.strokeRect(L.x0, zy, L.bw, zh); ctx.setLineDash([]);
-  for (let i = 0; i < LANES; i++) text(['A', 'S', 'D'][i], laneX(L, i) + L.laneW / 2, yOf(L, 0.985) - 4, Math.max(14, L.laneW * 0.12), 'rgba(232,246,255,.55)');
+  for (let i = 0; i < LANES; i++) text(keys[i], laneX(L, i) + L.laneW / 2, yOf(L, 0.985) - 4, Math.max(14, L.laneW * 0.12), 'rgba(232,246,255,.55)');
 }
 
-function drawCard(L, c) {
+function drawCard(L, c, g) {
   const w = L.laneW * 0.8, h = Math.min(w * 1.05, (L.bottom - L.top) * 0.16);
   const x = laneX(L, c.lane) + (L.laneW - w) / 2, y = yOf(L, c.y) - h / 2;
-  const col = COLORS[c.role], need = game && c.role === game.need[0];
+  const col = COLORS[c.role], need = c.role === g.need[0];
   if (need) { ctx.shadowColor = col; ctx.shadowBlur = 22; }
   ctx.fillStyle = '#f4fbff'; roundRect(x, y, w, h, 14); ctx.fill();
   ctx.shadowBlur = 0;
@@ -117,8 +145,8 @@ function drawCard(L, c) {
   ctx.strokeStyle = col; ctx.lineWidth = need ? 4 : 2; roundRect(x, y, w, h, 14); ctx.stroke();
 }
 
-function drawHud(L) {
-  text('DRAFT', L.x0 + 14, H * 0.045, Math.max(16, H * 0.03), '#e8f6ff', 'left', 900);
+function drawHud(L, game, label) {
+  text(label, L.x0 + 14, H * 0.045, Math.max(16, H * 0.03), '#e8f6ff', 'left', 900);
   text(String(game.score).padStart(5, '0'), L.x0 + L.bw - 14, H * 0.045, Math.max(18, H * 0.036), '#ffd23f', 'right', 900);
   const frac = game.timeLeft / DURATION;
   ctx.fillStyle = 'rgba(255,255,255,.12)'; roundRect(L.x0 + 14, H * 0.075, L.bw - 28, 12, 6); ctx.fill();
@@ -139,60 +167,90 @@ function drawHud(L) {
 }
 
 function overlay(lines) {
-  ctx.fillStyle = 'rgba(8,18,38,.82)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(8,18,38,.94)'; ctx.fillRect(0, 0, W, H);
   lines.forEach(([s, y, size, color]) => text(s, W / 2, H * y, size, color));
 }
 
 let last = performance.now(), clock = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now; clock += dt;
-  const L = layout();
   if (mode === 'play') {
-    step(game, dt);
-    if (game.events.includes('team')) { blip(780, 0.35, 'triangle', 0.07, 400); pops.push({ x: W / 2, y: H * 0.45, text: 'TEAM COMPLETE', color: '#ffd23f', age: 0 }); }
-    if (game.events.includes('slip')) blip(200, 0.1, 'triangle', 0.03);
-    game.events.length = 0;
-    if (game.over) {
-      mode = 'over'; game.overFor = 0;
-      if (game.score > best) { best = game.score; game.record = true; try { localStorage.setItem('draft-rush-best', String(best)); } catch { /* ignore */ } }
+    games.forEach((g, who) => {
+      step(g, dt);
+      const L = layout(who);
+      if (g.events.includes('team')) { blip(780, 0.35, 'triangle', 0.07, 400); pops.push({ who, x: L.x0 + L.bw / 2, y: H * 0.45, text: 'TEAM COMPLETE', color: '#ffd23f', age: 0 }); }
+      if (g.events.includes('slip')) blip(200, 0.1, 'triangle', 0.03);
+      g.events.length = 0;
+    });
+    if (games.every((g) => g.over)) {
+      mode = 'over'; games.forEach((g) => { g.overFor = 0; });
+      if (players === 1 && qualifies(games[0].score)) initials = { letters: ['A', 'A', 'A'], i: 0 };
       blip(330, 0.5, 'triangle', 0.07, -200);
     }
-  } else if (mode === 'over') { game.overFor += dt; idle += dt; if (idle > IDLE_RESET) { mode = 'title'; idle = 0; } }
+  } else if (mode === 'over') { games[0].overFor += dt; if (!initials) idle += dt; if (idle > IDLE_RESET) { mode = 'title'; idle = 0; initials = null; } }
   shake = Math.max(0, shake - dt);
   ctx.save();
-  if (shake > 0) ctx.translate((Math.random() - 0.5) * 10 * shake * 4, (Math.random() - 0.5) * 10 * shake * 4);
-  drawBoard(L, clock);
-  if (game && mode !== 'title') {
-    for (const f of flashes) { ctx.fillStyle = f.color; ctx.globalAlpha = Math.max(0, 0.35 - f.age); ctx.fillRect(laneX(L, f.lane), yOf(L, ZONE[0]), L.laneW, yOf(L, ZONE[1]) - yOf(L, ZONE[0])); f.age += dt; }
-    ctx.globalAlpha = 1; flashes = flashes.filter((f) => f.age < 0.35);
-    ctx.save(); ctx.beginPath(); ctx.rect(L.x0, L.top, L.bw, H - L.top); ctx.clip();
-    game.cards.forEach((c) => drawCard(L, c));
-    ctx.restore();
-    drawHud(L);
+  if (shake > 0) ctx.translate((Math.random() - 0.5) * 40 * shake, (Math.random() - 0.5) * 40 * shake);
+  drawBackdrop(clock);
+  if (games.length && mode !== 'title') {
+    games.forEach((g, who) => {
+      const L = layout(who);
+      drawBoard(L, who === 0 ? ['A', 'S', 'D'] : ['J', 'K', 'L']);
+      for (const f of flashes) if (f.who === who) { ctx.fillStyle = f.color; ctx.globalAlpha = Math.max(0, 0.35 - f.age); ctx.fillRect(laneX(L, f.lane), yOf(L, ZONE[0]), L.laneW, yOf(L, ZONE[1]) - yOf(L, ZONE[0])); }
+      ctx.globalAlpha = 1;
+      ctx.save(); ctx.beginPath(); ctx.rect(L.x0, L.top, L.bw, H - L.top); ctx.clip();
+      g.cards.forEach((c) => drawCard(L, c, g));
+      ctx.restore();
+      drawHud(L, g, players === 2 ? `P${who + 1}` : 'DRAFT');
+    });
+    for (const f of flashes) f.age += dt;
+    flashes = flashes.filter((f) => f.age < 0.35);
     for (const p of pops) { p.age += dt; ctx.globalAlpha = Math.max(0, 1 - p.age / 0.9); text(p.text, p.x, p.y - p.age * 60, Math.max(18, H * 0.04), p.color, 'center', 900); }
     ctx.globalAlpha = 1; pops = pops.filter((p) => p.age < 0.9);
   }
   ctx.restore();
   const u = Math.max(11, Math.min(H * 0.022, W * 0.034));
+  const wide = W > H * 0.9;
   if (mode === 'title') overlay([
-    ['DRAFT RUSH', 0.28, Math.min(W * 0.14, H * 0.1), '#e8f6ff'],
-    ['Build a five-role team in 60 seconds.', 0.4, u * 1.3, '#9ad6ff'],
-    ['Cards fall in three lanes. When the one you need', 0.5, u, '#e8f6ff'],
-    ['reaches the dashed zone, press its lane.', 0.535, u, '#e8f6ff'],
-    ['Keys A  S  D  or tap a lane', 0.6, u * 1.1, '#ffd23f'],
-    ['Wrong role costs 2 seconds. Finish a team to speed up.', 0.66, u * 0.9, '#9ad6ff'],
-    [Math.floor(clock * 2) % 2 ? 'PRESS ANY LANE TO START' : '', 0.78, u * 1.5, '#ffd23f'],
-    [best ? `Best on this screen: ${best}` : '', 0.88, u, '#9ad6ff'],
+    ['DRAFT RUSH', 0.24, Math.min(W * 0.14, H * 0.1), '#e8f6ff'],
+    ['Build a five-role team in 60 seconds.', 0.35, u * 1.3, '#9ad6ff'],
+    ['Cards fall in three lanes. When the one you need', 0.44, u, '#e8f6ff'],
+    ['reaches the dashed zone, press its lane.', 0.475, u, '#e8f6ff'],
+    ['Keys A  S  D  or tap a lane', 0.53, u * 1.1, '#ffd23f'],
+    ['Wrong role costs 2 seconds. Finish a team to speed up.', 0.585, u * 0.9, '#9ad6ff'],
+    [Math.floor(clock * 2) % 2 ? 'PRESS ANY LANE TO START' : '', 0.67, u * 1.5, '#ffd23f'],
+    [wide ? 'Two players? Player 2 presses  J  K  or  L' : '', 0.73, u, '#3ddc97'],
+    ...top.slice(0, 5).map((t, n) => [`${n + 1}.  ${t.n}   ${t.s}`, 0.79 + n * 0.03, u * 0.95, n ? '#9ad6ff' : '#ffd23f']),
   ]);
-  if (mode === 'over') overlay([
-    ['TIME', 0.22, Math.min(W * 0.14, H * 0.1), '#e8f6ff'],
-    [String(game.score), 0.38, Math.min(W * 0.2, H * 0.14), '#ffd23f'],
-    [game.record ? 'New best on this screen!' : `Best on this screen: ${best}`, 0.48, u * 1.2, game.record ? '#3ddc97' : '#9ad6ff'],
-    [`${game.teams} full team${game.teams === 1 ? '' : 's'}   ${game.drafted} drafted   best combo x${game.bestCombo}`, 0.57, u, '#e8f6ff'],
-    [game.overFor > 0.8 ? 'Press any lane to play again' : '', 0.72, u * 1.4, '#ffd23f'],
-  ]);
+  if (mode === 'over' && players === 1) {
+    const g = games[0];
+    if (initials) overlay([
+      ['NEW TOP 5!', 0.2, Math.min(W * 0.12, H * 0.08), '#3ddc97'],
+      [String(g.score), 0.32, Math.min(W * 0.18, H * 0.12), '#ffd23f'],
+      ['Enter your initials', 0.42, u * 1.2, '#e8f6ff'],
+      [initials.letters.map((l, n) => (n === initials.i && Math.floor(clock * 3) % 2 ? '_' : l)).join('  '), 0.54, Math.min(W * 0.16, H * 0.11), '#e8f6ff'],
+      ['A = letter back    S = lock in    D = letter forward', 0.67, u, '#9ad6ff'],
+      ['(or tap the left, middle, right lane)', 0.71, u * 0.9, '#9ad6ff'],
+    ]);
+    else overlay([
+      ['TIME', 0.16, Math.min(W * 0.14, H * 0.1), '#e8f6ff'],
+      [String(g.score), 0.29, Math.min(W * 0.2, H * 0.14), '#ffd23f'],
+      [`${g.teams} full team${g.teams === 1 ? '' : 's'}   ${g.drafted} drafted   best combo x${g.bestCombo}`, 0.39, u, '#e8f6ff'],
+      ...top.map((t, n) => [`${n + 1}.  ${t.n}   ${t.s}`, 0.49 + n * 0.04, u * 1.15, n ? '#9ad6ff' : '#ffd23f']),
+      [g.overFor > 0.8 ? 'Press any lane to play again' : '', 0.8, u * 1.4, '#ffd23f'],
+    ]);
+  }
+  if (mode === 'over' && players === 2) {
+    const [a, b] = games, win = a.score === b.score ? 'IT IS A TIE' : `PLAYER ${a.score > b.score ? 1 : 2} WINS`;
+    overlay([
+      [win, 0.25, Math.min(W * 0.12, H * 0.09), '#3ddc97'],
+      [`P1  ${a.score}`, 0.4, Math.min(W * 0.1, H * 0.08), '#ffd23f'],
+      [`P2  ${b.score}`, 0.52, Math.min(W * 0.1, H * 0.08), '#ffd23f'],
+      [a.overFor > 0.8 ? 'Press any lane for a rematch' : '', 0.7, u * 1.4, '#ffd23f'],
+    ]);
+  }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 // Hooks for automated checks. They only read state.
-window.__draftRush = { get mode() { return mode; }, get game() { return game; } };
+window.__draftRush = { get mode() { return mode; }, get game() { return games[0]; }, get games() { return games; }, get top() { return top; } };
