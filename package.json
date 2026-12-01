@@ -1,0 +1,11 @@
+{
+  "name": "booth-game",
+  "version": "1.0.0",
+  "description": "Draft Rush: a 60-second scouting arcade game for a hackathon booth.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test",
+    "start": "npx --yes serve -l 4173 ."
+  }
+}
