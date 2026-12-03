@@ -2,7 +2,7 @@
 
 A 60-second scouting arcade game made for a hackathon booth. The top bar shows the five roles: the one to pick now is filled and bold, the rest are muted. Cards for five roles fall down three lanes. When the role your team needs reaches the dashed zone, press its lane. Wrong picks cost two seconds. Finish a five-role team to score a bonus and speed the game up.
 
-**Play:** open `index.html` through any static server (`npm start`), or visit the deployed page. Keys **A S D** or tap a lane. The menu has **1 Player** (A) and **2 Players** (D) buttons, **Esc** or the **‹ Menu** button goes back to the menu, and result screens offer Play again and Main menu. Works on desktop, tablets and phones.
+**Play:** open `index.html` through any static server (`npm start`), or visit the deployed page. Keys **A S D** or tap a lane. The menu has **1 Player** (A) and **2 Players** (D) buttons, **Esc** or the **‹ Menu** button goes back to the menu, and result screens offer Play again and Main menu. Works on desktop, tablets and phones .
 
 ## Booth behaviour
 
