@@ -142,35 +142,22 @@ function menuPill(cx, cy, w) {
   ctx.fillStyle = 'rgba(232,246,255,.16)'; roundRect(cx - w / 2, cy - h / 2, w, h, h / 2); ctx.fill();
   text('‹ MENU', cx, cy, Math.max(12, h * 0.42), '#e8f6ff', 'center', 900);
 }
-// the lane holding the role being hunted, closest to the zone, so the person knows which key to press
-function targetLane(g) {
-  let best = null;
-  for (const c of g.cards) if (c.role === g.need[0] && c.y > -0.05 && c.y <= ZONE[1] && (!best || c.y > best.y)) best = c;
-  return best ? best.lane : -1;
-}
-
-function drawBoard(L, keys, g) {
-  const tl = targetLane(g), col = COLORS[g.need[0]];
+function drawBoard(L, keys) {
   for (let i = 0; i < LANES; i++) {
     ctx.fillStyle = i % 2 ? 'rgba(255,255,255,.035)' : 'rgba(255,255,255,.06)';
     ctx.fillRect(laneX(L, i), L.top, L.laneW, L.bottom - L.top);
-    if (i === tl) { ctx.globalAlpha = 0.12; ctx.fillStyle = col; ctx.fillRect(laneX(L, i), L.top, L.laneW, L.bottom - L.top); ctx.globalAlpha = 1; }
   }
   const zy = yOf(L, ZONE[0]), zh = yOf(L, ZONE[1]) - zy;
   ctx.fillStyle = 'rgba(47,181,255,.14)'; ctx.fillRect(L.x0, zy, L.bw, zh);
   ctx.strokeStyle = 'rgba(47,181,255,.8)'; ctx.lineWidth = 3; ctx.setLineDash([14, 10]);
   ctx.strokeRect(L.x0, zy, L.bw, zh); ctx.setLineDash([]);
-  for (let i = 0; i < LANES; i++) {
-    const hot = i === tl, size = Math.max(14, L.laneW * 0.12) * (hot ? 1.5 : 1);
-    text(keys[i], laneX(L, i) + L.laneW / 2, yOf(L, 0.985) - 4, size, hot ? col : 'rgba(232,246,255,.3)', 'center', 900);
-  }
+  for (let i = 0; i < LANES; i++) text(keys[i], laneX(L, i) + L.laneW / 2, yOf(L, 0.985) - 4, Math.max(14, L.laneW * 0.12), 'rgba(232,246,255,.55)');
 }
 
 function drawCard(L, c, g) {
   const w = L.laneW * 0.8, h = Math.min(w * 1.05, (L.bottom - L.top) * 0.16);
   const x = laneX(L, c.lane) + (L.laneW - w) / 2, y = yOf(L, c.y) - h / 2;
   const col = COLORS[c.role], need = c.role === g.need[0];
-  ctx.globalAlpha = need ? 1 : 0.5; // cards you should leave alone are muted
   if (need) { ctx.shadowColor = col; ctx.shadowBlur = 22; }
   ctx.fillStyle = '#f4fbff'; roundRect(x, y, w, h, 14); ctx.fill();
   ctx.shadowBlur = 0;
@@ -179,7 +166,6 @@ function drawCard(L, c, g) {
   text(String(c.rating), x + w / 2, y + h * 0.63, h * 0.34, '#0b1a33');
   text(c.tag, x + w / 2, y + h * 0.88, h * 0.13, '#3b5f8a', 'center', 700);
   ctx.strokeStyle = col; ctx.lineWidth = need ? 4 : 2; roundRect(x, y, w, h, 14); ctx.stroke();
-  ctx.globalAlpha = 1;
 }
 
 function drawHud(L, game, label) {
@@ -247,7 +233,7 @@ function frame(now) {
   if (games.length && mode !== 'title') {
     games.forEach((g, who) => {
       const L = layout(who);
-      drawBoard(L, who === 0 ? ['A', 'S', 'D'] : ['J', 'K', 'L'], g);
+      drawBoard(L, who === 0 ? ['A', 'S', 'D'] : ['J', 'K', 'L']);
       for (const f of flashes) if (f.who === who) { ctx.fillStyle = f.color; ctx.globalAlpha = Math.max(0, 0.35 - f.age); ctx.fillRect(laneX(L, f.lane), yOf(L, ZONE[0]), L.laneW, yOf(L, ZONE[1]) - yOf(L, ZONE[0])); }
       ctx.globalAlpha = 1;
       ctx.save(); ctx.beginPath(); ctx.rect(L.x0, L.top, L.bw, H - L.top); ctx.clip();
